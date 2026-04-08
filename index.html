@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Gesture Drawing Pro</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: black;
+    }
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+  </style>
+</head>
+
+<body>
+
+<video id="video" width="640" height="480" autoplay playsinline></video>
+<canvas id="canvas" width="640" height="480"></canvas>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let trail = [];
+let currentColor = "cyan";
+let wasPinching = false;
+
+const colors = [
+  { color: "#ff4d4d", x: 20, y: 20 },
+  { color: "#4da6ff", x: 80, y: 20 },
+  { color: "#00ffcc", x: 140, y: 20 },
+  { color: "#ffff66", x: 200, y: 20 },
+  { color: "#cc66ff", x: 260, y: 20 }
+];
+
+const hands = new Hands({
+  locateFile: (file) =>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+  maxNumHands: 1,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.5,
+  minTrackingConfidence: 0.5
+});
+
+hands.onResults((results) => {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 🎥 camera with dark overlay
+  ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "rgba(0,0,0,0.4)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // 🎨 palette (glow style)
+  colors.forEach(c => {
+    ctx.fillStyle = c.color;
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = c.color;
+    ctx.fillRect(c.x, c.y, 40, 40);
+    ctx.shadowBlur = 0;
+  });
+
+  if (results.multiHandLandmarks) {
+    for (const landmarks of results.multiHandLandmarks) {
+
+      const index = landmarks[8];
+      const thumb = landmarks[4];
+
+      const x = index.x * canvas.width;
+      const y = index.y * canvas.height;
+
+      const thumbX = thumb.x * canvas.width;
+      const thumbY = thumb.y * canvas.height;
+
+      const distance = Math.sqrt(
+        (x - thumbX) ** 2 + (y - thumbY) ** 2
+      );
+
+      const isPinching = distance < 40;
+
+      // 👊 fist clear
+      const isFist =
+        landmarks[8].y > landmarks[6].y &&
+        landmarks[12].y > landmarks[10].y &&
+        landmarks[16].y > landmarks[14].y &&
+        landmarks[20].y > landmarks[18].y;
+
+      if (isFist) {
+        trail = [];
+      }
+
+      // 🎨 color select
+      if (!isPinching) {
+        colors.forEach(c => {
+          if (
+            x > c.x && x < c.x + 40 &&
+            y > c.y && y < c.y + 40
+          ) {
+            currentColor = c.color;
+          }
+        });
+      }
+
+      // 🆕 new stroke
+      if (isPinching && !wasPinching) {
+        trail = [];
+      }
+
+      if (isPinching) {
+        trail.push({ x, y });
+      }
+
+      if (trail.length > 150) trail.shift();
+
+      // ✨ glowing trail
+      ctx.beginPath();
+      for (let i = 0; i < trail.length; i++) {
+        ctx.lineTo(trail[i].x, trail[i].y);
+      }
+
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = 6;
+      ctx.shadowBlur = 25;
+      ctx.shadowColor = currentColor;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // 🔥 glowing cursor
+      ctx.beginPath();
+      ctx.arc(x, y, 8, 0, 2 * Math.PI);
+      ctx.fillStyle = currentColor;
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = currentColor;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      wasPinching = isPinching;
+    }
+  }
+});
+
+const camera = new Camera(video, {
+  onFrame: async () => {
+    await hands.send({ image: video });
+  },
+  width: 640,
+  height: 480
+});
+
+camera.start();
+</script>
+
+</body>
+</html>
